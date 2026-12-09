@@ -34,7 +34,7 @@ gem "solid_cable"
 #
 # Note `::Tuber` is the gem and `Ingest::Tuber` is Spool's wrapper. See
 # docs/queue.md before writing either.
-gem "tuber", "~> 0.13"
+gem "tuber", "~> 0.15"
 
 # Zstd compression for message headers and bodies, with corpus-trained
 # dictionaries. See docs/compression.md.
