@@ -50,7 +50,12 @@ module Ingest
         return Result.new(outcome: :duplicate, message: existing, ticket: existing.ticket)
       end
 
-      persist(mail, raw, message_id, source)
+      result = persist(mail, raw, message_id, source)
+
+      # After the commit, never inside it: a push for a message that was then
+      # rolled back would link to a ticket that doesn't exist.
+      NewMessagePushJob.enqueue_for(result.message, received_at: received_at)
+      result
     rescue ActiveRecord::RecordNotUnique
       # Lost the race with a concurrent worker ingesting the same message.
       existing = ::Message.find_by(message_id: message_id)
