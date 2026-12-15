@@ -229,8 +229,10 @@ The **worker** logs the send, normally within a second or two:
 
 Without those lines, it's one of these:
 
-1. **No transport is configured.** `enqueue` returns without queueing, and
-   logs nothing. This is the documented unconfigured state, not a fault.
+1. **No transport is configured.** The web process logs `message 34 is stored
+   but not queued: no transport is configured`, with the names of the settings
+   it found and didn't. In production, web and worker also each warn at boot.
+   This is the documented unconfigured state, not a fault.
 2. **The queue was down.** The web process logs `[Outbound::Delivery] enqueue
    failed for message 34`, and Sentry has the exception.
 3. **It was queued, and the send failed.** The worker logs `[OutboundConsumer]
@@ -265,9 +267,9 @@ doesn't move until you `docker compose pull && docker compose up -d`.
 An unconfigured transport is a deployment choice — a fresh checkout,
 development, an install not sending mail yet — and Sentry is for things that
 are unexpectedly broken. Capturing it would file an event for every reply
-composed, on a system behaving as documented. `reply_to_ticket` over MCP does
-say so, with `delivery: "not configured — the reply is stored, nothing is
-emailed"`.
+composed, on a system behaving as documented. The log says so instead, at boot
+and at each skip. So does `reply_to_ticket` over MCP, with `delivery: "not
+configured — the reply is stored, nothing is emailed"`.
 
 ## Backfill
 

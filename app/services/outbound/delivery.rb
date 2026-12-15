@@ -20,7 +20,7 @@ module Outbound
   # outbound:backfill` queues whatever accumulated once the credentials exist.
   module Delivery
     # This send can never work: the row isn't an outbound message, or there is
-    # no address to send it to. The consumer buries on it rather than retrying.
+    # no address to send it to. The consumer gives up on it rather than retrying.
     class NotDeliverable < StandardError; end
 
     # Delivery credentials are missing in an environment that queued a send —
@@ -43,6 +43,14 @@ module Outbound
       smtp_configured? || mailgun_configured?
     end
 
+    # Which of the settings configured? looks at are there, for the log lines
+    # that say no transport is configured. Names only, never values: one of them
+    # is an API key.
+    def settings_found
+      set, missing = %w[SPOOL_MAILBOX SMTP_ADDRESS MAILGUN_API_KEY MAILGUN_DOMAIN].partition { |name| ENV[name].present? }
+      "set: #{set.join(", ").presence || "none"}; not set: #{missing.join(", ").presence || "none"}"
+    end
+
     # SMTP takes precedence when its env is set — the common case for a local
     # relay or an inbox provider with SMTP creds. Mailgun is the fallback for
     # the subdomain/DKIM setup. SPOOL_MAILBOX is shared (the From: header), so
@@ -63,8 +71,16 @@ module Outbound
     # making the agent's compose blow up over a down queue invites the real
     # failure — a re-sent duplicate. The backfill task re-queues anything that
     # slipped through.
+    #
+    # Unconfigured, the skip is logged but not sent to Sentry: it's a choice
+    # about the deployment, not a fault (docs/outbound.md).
     def enqueue(message)
-      return unless message.outbound? && configured?
+      return unless message.outbound?
+
+      unless configured?
+        Rails.logger.warn "[Outbound::Delivery] message #{message.id} is stored but not queued: no transport is configured (#{settings_found})"
+        return
+      end
 
       # idp so the same message can't sit on the tube twice — makes backfill
       # safe to run at any time, even with sends already in flight.

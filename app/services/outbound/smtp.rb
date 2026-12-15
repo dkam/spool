@@ -8,7 +8,7 @@ module Outbound
   # for the log line. Delivery builds the MIME (Message-ID, threading, From:,
   # To:) and this owns nothing but the SMTP send — building a Mail::SMTP
   # delivery method from env, mapping permanent SMTP failures to Rejected so
-  # the consumer buries rather than cycling, and letting transient trouble
+  # the consumer gives up rather than cycling, and letting transient trouble
   # (421, ECONNREFUSED, timeouts) fall through to retry.
   #
   # Uses the `mail` gem's Mail::SMTP directly rather than ActionMailer, so the
@@ -18,7 +18,7 @@ module Outbound
   class Smtp
     # A permanent SMTP refusal — bad credentials, a 5xx, a recipient the
     # server refuses. Retrying the same bytes fails the same way, so the
-    # consumer buries. Subclasses Outbound::Rejected so the transport-agnostic
+    # consumer gives up. Subclasses Outbound::Rejected so the transport-agnostic
     # rescue catches it alongside Outbound::Http::Rejected.
     class Rejected < Outbound::Rejected; end
 
@@ -29,7 +29,7 @@ module Outbound
 
     # Net::SMTP errors that won't change on retry. SMTPServerBusy (421) and
     # ProtoRetriableError (4xx) are deliberately not here — those are the
-    # transient ones worth a retry before burying.
+    # transient ones worth a retry before giving up.
     PERMANENT_ERRORS = [
       Net::SMTPAuthenticationError,
       Net::SMTPSyntaxError,
@@ -110,6 +110,6 @@ module Outbound
     end
     # Transient errors (Net::SMTPServerBusy 421, Net::ProtoRetriableError,
     # Errno::ECONNREFUSED, Net::OpenTimeout, Net::ReadTimeout) propagate
-    # uncaught — the consumer retries them, then buries via MAX_RETRIES.
+    # uncaught — the consumer retries them, then gives up via MAX_RETRIES.
   end
 end

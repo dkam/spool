@@ -24,7 +24,7 @@ module Outbound
 
     # The provider looked at the request and said no — bad API key, unknown
     # sending domain, a recipient it refuses. Retrying the same request buys
-    # nothing, so the consumer buries on this rather than cycling it. A 429 is
+    # nothing, so the consumer gives up on this rather than cycling it. A 429 is
     # deliberately NOT one of these: rate limiting is the one 4xx that a
     # released job outlives. Subclasses Outbound::Rejected so the consumer's
     # transport-agnostic rescue catches both.

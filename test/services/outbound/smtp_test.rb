@@ -161,7 +161,7 @@ class OutboundSmtpTest < ActiveSupport::TestCase
     assert_match "250 OK", result
   end
 
-  test "permanent SMTP failures raise Outbound::Smtp::Rejected for the consumer to bury" do
+  test "permanent SMTP failures raise Outbound::Smtp::Rejected for the consumer to give up on" do
     fatal = Class.new(FakeSmtp) do
       def deliver!(mail)
         raise Net::SMTPFatalError, "550 no such user"

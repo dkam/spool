@@ -64,6 +64,16 @@ class OutboundDeliveryTest < ActiveSupport::TestCase
     Ingest::Tuber.singleton_class.define_method(:put, original)
   end
 
+  def capture_logs
+    io = StringIO.new
+    original = Rails.logger
+    Rails.logger = ActiveSupport::Logger.new(io)
+    yield
+    io.string
+  ensure
+    Rails.logger = original
+  end
+
   # Compose is done outside the configured block, so nothing here ever touches
   # a real queue; the env only wraps the delivery under test.
   def with_env(vars)
@@ -185,6 +195,28 @@ class OutboundDeliveryTest < ActiveSupport::TestCase
     end
   end
 
+  test "an unconfigured skip logs which settings it found, by name only" do
+    logged = capture_logs do
+      with_env("MAILGUN_API_KEY" => "key-secret", "SPOOL_MAILBOX" => "support@example.com") do
+        reply = Message.compose!(ticket: @ticket, agent: @agent, text: "Stored only.")
+        assert_nil reply.delivered_at
+      end
+    end
+
+    assert_match(/message \d+ is stored but not queued: no transport is configured/, logged)
+    assert_includes logged, "set: SPOOL_MAILBOX, MAILGUN_API_KEY; not set: SMTP_ADDRESS, MAILGUN_DOMAIN"
+    assert_not_includes logged, "key-secret"
+    assert_not_includes logged, "support@example.com"
+  end
+
+  test "an unconfigured note logs nothing — it was never going to be sent" do
+    logged = capture_logs do
+      Message.compose!(ticket: @ticket, agent: @agent, text: "Internal.", direction: "note")
+    end
+
+    assert_not_includes logged, "no transport is configured"
+  end
+
   test "a queue failure is swallowed — the reply is already saved" do
     boom = ->(*, **) { raise Errno::ECONNREFUSED }
 
@@ -230,7 +262,7 @@ class OutboundDeliveryTest < ActiveSupport::TestCase
     assert_equal "dana@fieldworks.co", smtp.deliveries.sole[:to]
   end
 
-  test "a Rejected from any transport buries, not retries — the consumer's rescue is transport-agnostic" do
+  test "a Rejected from any transport is given up on, not retried — the consumer's rescue is transport-agnostic" do
     rejecting = Class.new do
       def deliver_mime(to:, mime:)
         raise Outbound::Smtp::Rejected, "SMTP refused: 550 no such user"
@@ -245,7 +277,7 @@ class OutboundDeliveryTest < ActiveSupport::TestCase
       end
     end
 
-    # Rejected means no delivered_at — the consumer would bury this job.
+    # Rejected means no delivered_at — the consumer would give up on this job.
     assert_nil message.reload.delivered_at
 
     # The base class catches both transport subclasses, so the consumer's
