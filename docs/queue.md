@@ -178,4 +178,11 @@ c.schedules.stats("spool", "jmap_poll")   # next_fire, last_result, buried_strea
 `Ingest::Tuber.reachable?` distinguishes "up with an empty queue" from
 "unreachable" — `queue_depth` reports both as `0`, which makes a down queue look
 healthy. `queue_depths` gives the per-tube breakdown, fetched live because
-tuber's stats are in memory.
+tuber's stats are in memory. Its `longest_ready_seconds` is how long the
+longest-waiting job has been ready: a burst has many jobs and a short wait, a
+tube nothing is draining has a long one.
+
+`idp_states` says what holds an `idp:` key in a tube, if anything, without
+putting a job. `Outbound::Delivery.queue_states` uses it to tell a reply still
+being tried from one that needs the backfill, and `mail_status` over MCP shows
+both.

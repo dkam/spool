@@ -5,9 +5,11 @@ module SpoolMcp
     tool_name "mail_status"
     description "Whether mail is moving, and if not, why. Same problems the header shows, with the detail " \
       "to chase them: when the mailbox was last polled cleanly and how far it has read, the last message " \
-      "ingested, live queue depths, mail that reached Spool but was turned away or given up on, " \
-      "replies not yet delivered, and replies that never will be (refused or bounced by the " \
-      "recipient's mail server, or given up on). Start here for \"why isn't this email in Spool?\"."
+      "ingested, live queue depths (longest_ready_seconds is how long a job has waited for a worker: if it " \
+      "keeps growing, nothing is draining that tube), mail that reached Spool but was turned away or given up on, " \
+      "replies not yet delivered (queue_state \"not queued\" means nothing will send it until " \
+      "`bin/rails outbound:backfill` is run; ready, reserved or delayed means it's still being tried), " \
+      "and replies that never will be (refused or bounced by the recipient's mail server, or given up on). Start here for \"why isn't this email in Spool?\"."
     annotations(read_only_hint: true, destructive_hint: false, open_world_hint: false)
     input_schema(properties: {})
 
@@ -16,20 +18,22 @@ module SpoolMcp
     class << self
       def call(server_context: nil)
         health = MailHealth.new
+        reachable = Ingest::Tuber.reachable?
 
         SpoolMcp.ok(
           ok: health.ok?,
           problems: health.problems.map(&:to_h),
           polling: polling(health),
           last_ingested: last_ingested,
-          queues: queues,
+          # Live, unlike the header: this is asked for, not rendered on every page.
+          queues: reachable ? Ingest::Tuber.queue_depths : "unreachable",
           # Mail that arrived and was given up on. Still in the mailbox:
           # `bin/rails jmap:rewind` (to the earliest received_at) reads it again.
           failed: health.failed.latest_first.map { |d| dropped(d) },
           # Turned away on purpose — auto-replies, bounces, bulk and list mail.
           rejected: DroppedMail.rejected.latest_first.limit(RECENT).map { |d| dropped(d) },
           # Every undelivered reply, however old; the header only counts the last week's.
-          undelivered: health.undelivered(within: 100.years).map { |m| undelivered(m) },
+          undelivered: undelivered(health.undelivered(within: 100.years), reachable:),
           # Replies that will never arrive — refused or bounced by the
           # recipient's server, or given up on — newest first. Not a fault in Spool, so not in the
           # header: each one's ticket is tagged and back in the inbox.
@@ -59,13 +63,6 @@ module SpoolMcp
         {at: iso(message.created_at), ticket_id: message.ticket_id, from: message.from_email, subject: message.subject}
       end
 
-      # Live, unlike the header: this is asked for, not rendered on every page.
-      def queues
-        return "unreachable" unless Ingest::Tuber.reachable?
-
-        Ingest::Tuber.queue_depths
-      end
-
       def dropped(record)
         {
           reason: record.reason,
@@ -77,9 +74,13 @@ module SpoolMcp
         }.compact
       end
 
-      def undelivered(message)
-        {message_id: message.id, ticket_id: message.ticket_id, composed_at: iso(message.sent_at),
-         last_error: message.delivery_error}.compact
+      def undelivered(messages, reachable:)
+        queue_states = reachable ? Outbound::Delivery.queue_states(messages) : {}
+
+        messages.map do |message|
+          {message_id: message.id, ticket_id: message.ticket_id, composed_at: iso(message.sent_at),
+           queue_state: queue_states[message.id], last_error: message.delivery_error}.compact
+        end
       end
 
       def undeliverable(message)

@@ -87,12 +87,23 @@ module Outbound
       Ingest::Tuber.put(
         Ingest::Tuber::OUTBOUND_TUBE,
         {message_id: message.id},
-        idp: "outbound-#{message.id}"
+        idp: idp_key(message)
       )
     rescue => e
       Rails.logger.error "[Outbound::Delivery] enqueue failed for message #{message.id}: #{e.class}: #{e.message}"
       Sentry.capture_exception(e, tags: {service: "outbound"})
       nil
+    end
+
+    def idp_key(message) = "outbound-#{message.id}"
+
+    # Where each message's send is on the queue, by message id: "ready" (no
+    # worker has taken it), "reserved" (being sent), "delayed" (waiting to try
+    # again), or "not queued", which only the backfill changes. A message is
+    # missing if tuber couldn't say.
+    def queue_states(messages)
+      states = Ingest::Tuber.idp_states(Ingest::Tuber::OUTBOUND_TUBE, messages.map { |m| idp_key(m) })
+      messages.filter_map { |m| [m.id, states[idp_key(m)] || "not queued"] if states.key?(idp_key(m)) }.to_h
     end
 
     # Send one message. Idempotent via delivered_at: a job redelivered after

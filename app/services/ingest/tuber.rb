@@ -126,7 +126,9 @@ module Ingest
         0
       end
 
-      # Per-tube backlog. Fetched live — tuber's stats are in memory, so there's
+      # Per-tube backlog, and how many seconds the longest-waiting ready job has
+      # waited: a burst has many jobs and a short wait, a tube nothing is
+      # draining has a long one. Fetched live — tuber's stats are in memory, so there's
       # nothing to gain from caching a snapshot. An unreachable tuber yields {}
       # rather than raising into the request path.
       def queue_depths
@@ -134,13 +136,28 @@ module Ingest
           ALL_TUBES.to_h do |name|
             s = conn.tubes[name].stats
             [name, {ready: s.current_jobs_ready.to_i, reserved: s.current_jobs_reserved.to_i,
-                    buried: s.current_jobs_buried.to_i, delayed: s.current_jobs_delayed.to_i}]
+                    buried: s.current_jobs_buried.to_i, delayed: s.current_jobs_delayed.to_i,
+                    longest_ready_seconds: s.longest_time_ready.to_i}]
           rescue ::Tuber::NotFoundError
-            [name, {ready: 0, reserved: 0, buried: 0, delayed: 0}]
+            [name, {ready: 0, reserved: 0, buried: 0, delayed: 0, longest_ready_seconds: 0}]
           end
         end
       rescue => e
         Rails.logger.warn("Ingest::Tuber.queue_depths failed: #{e.class}: #{e.message}")
+        {}
+      end
+
+      # The state of the job holding each `idp:` key in a tube ("ready",
+      # "reserved", "delayed", "buried"), or nil for a key with no job, where a
+      # put would queue one. {} if tuber can't say, so that a missing key means
+      # unknown, not unqueued.
+      def idp_states(tube_name, keys)
+        with_producer do |conn|
+          tube = conn.tubes[tube_name]
+          keys.to_h { |key| [key, tube.stats_idp(key)&.state] }
+        end
+      rescue => e
+        Rails.logger.warn("Ingest::Tuber.idp_states failed: #{e.class}: #{e.message}")
         {}
       end
     end

@@ -303,6 +303,33 @@ class SpoolMcpTest < ActiveSupport::TestCase
     assert_equal "550 5.1.1 User unknown", undeliverable[:error]
   end
 
+  # The difference between "wait" and "run the backfill".
+  test "mail_status says whether an undelivered reply is still queued" do
+    retrying, dropped = ApplicationRecord.writing do
+      [Message.compose!(ticket: @open, agent: @agent, text: "Retrying."),
+        Message.compose!(ticket: @open, agent: @agent, text: "Dropped.")]
+    end
+    [retrying, dropped].each { |m| m.update!(sent_at: 1.hour.ago) }
+    states = {"outbound-#{retrying.id}" => "delayed", "outbound-#{dropped.id}" => nil}
+
+    result = with_queue(idp_states: states) { payload(SpoolMcp::MailStatus.call) }
+    assert_equal({retrying.id => "delayed", dropped.id => "not queued"},
+      result[:undelivered].to_h { |m| [m[:message_id], m[:queue_state]] })
+
+    # Tuber couldn't say, which isn't the same as "not queued".
+    result = with_queue(idp_states: {}) { payload(SpoolMcp::MailStatus.call) }
+    assert_equal 2, result[:undelivered].size
+    assert(result[:undelivered].none? { |m| m.key?(:queue_state) })
+  end
+
+  def with_queue(idp_states:, &block)
+    stubbing(Ingest::Tuber, :reachable?, -> { true }) do
+      stubbing(Ingest::Tuber, :queue_depths, -> { {} }) do
+        stubbing(Ingest::Tuber, :idp_states, ->(_tube, _keys) { idp_states }, &block)
+      end
+    end
+  end
+
   test "mail_status is ok when mail is moving" do
     result = with_env("SPOOL_JMAP_TOKEN" => "t", "SPOOL_JMAP_FOLDER" => nil) do
       IngestCursor.polled!("jmap:Spool")

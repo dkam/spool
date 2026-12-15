@@ -241,7 +241,7 @@ Without those lines, it's one of these:
    Sentry has those too. The job is deleted, not buried, so look for the
    reason on the reply and not in tuber.
 4. **It was queued, and nothing is draining the tube.** Jobs stay ready on
-   `spool.outbound`. Check that a worker is running with the `mail` or `all`
+   `spool.outbound`, and `longest_ready_seconds` keeps growing. Check that a worker is running with the `mail` or `all`
    role (`Ingest::Worker`), not `maintenance` alone.
 
 Three checks tell them apart. Run the first in the worker's container as well
@@ -254,8 +254,10 @@ $ bin/rails runner 'p Message.find(34).slice(:delivered_at, :delivery_failed_at,
 $ bin/rails runner 'p Ingest::Tuber.queue_depths["spool.outbound"]'
 ```
 
-Over MCP, `mail_status` has the queue depths and every undelivered reply. Once
-the cause is fixed, the backfill below sends what accumulated.
+Over MCP, `mail_status` has the queue depths, with how long the oldest job has
+waited, and every undelivered reply with its `queue_state`. `ready`, `reserved`
+or `delayed` means it's still being tried, and `not queued` means nothing will
+send it until the backfill below is run, once the cause is fixed.
 
 If `configured?` is `false` with `SMTP_ADDRESS` and `SPOOL_MAILBOX` both set in
 the container, check `Spool::VERSION`. SMTP arrived in v0.7.0, and an older
