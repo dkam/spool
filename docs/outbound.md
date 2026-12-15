@@ -205,6 +205,70 @@ Mailgun's refusals at the API (`Http::Rejected`) aren't classified, and its
 bounces go to Mailgun's own envelope sender and arrive as events Spool
 doesn't read.
 
+## Diagnosing a reply that never left
+
+Start with the reply in its thread. "Last attempt failed" or "Not delivered"
+has the reason under it, from `delivery_error`, and
+[Refused and given up](#refused-and-given-up) says what to do about it.
+"Queued · not yet delivered" with no reason doesn't say whether a send was
+ever tried, and neither does the web log of the POST, which looks the same
+either way:
+
+```
+Started POST "/tickets/16/messages"
+Redirected to /tickets/16#message-34
+Completed 302 Found in 39ms
+```
+
+The **worker** logs the send, normally within a second or two:
+
+```
+[Outbound::Delivery] delivered message 34 to customer@example.com via smtp (<id>)
+[OutboundConsumer] delivered message=34
+```
+
+Without those lines, it's one of these:
+
+1. **No transport is configured.** `enqueue` returns without queueing, and
+   logs nothing. This is the documented unconfigured state, not a fault.
+2. **The queue was down.** The web process logs `[Outbound::Delivery] enqueue
+   failed for message 34`, and Sentry has the exception.
+3. **It was queued, and the send failed.** The worker logs `[OutboundConsumer]
+   delivery failed` for an error it will retry, or `[OutboundConsumer]
+   undeliverable` for one it won't, then `giving up on job` when it stops.
+   Sentry has those too. The job is deleted, not buried, so look for the
+   reason on the reply and not in tuber.
+4. **It was queued, and nothing is draining the tube.** Jobs stay ready on
+   `spool.outbound`. Check that a worker is running with the `mail` or `all`
+   role (`Ingest::Worker`), not `maintenance` alone.
+
+Three checks tell them apart. Run the first in the worker's container as well
+as the web one: if only the web process has the settings, the reply is queued
+and the worker gives up on it with `NotConfigured`.
+
+```console
+$ bin/rails runner 'p Outbound::Delivery.configured?'
+$ bin/rails runner 'p Message.find(34).slice(:delivered_at, :delivery_failed_at, :delivery_error)'
+$ bin/rails runner 'p Ingest::Tuber.queue_depths["spool.outbound"]'
+```
+
+Over MCP, `mail_status` has the queue depths and every undelivered reply. Once
+the cause is fixed, the backfill below sends what accumulated.
+
+If `configured?` is `false` with `SMTP_ADDRESS` and `SPOOL_MAILBOX` both set in
+the container, check `Spool::VERSION`. SMTP arrived in v0.7.0, and an older
+image looks only at the Mailgun settings. `compose.yml` runs `:latest`, which
+doesn't move until you `docker compose pull && docker compose up -d`.
+
+### Why the unconfigured skip isn't a Sentry event
+
+An unconfigured transport is a deployment choice — a fresh checkout,
+development, an install not sending mail yet — and Sentry is for things that
+are unexpectedly broken. Capturing it would file an event for every reply
+composed, on a system behaving as documented. `reply_to_ticket` over MCP does
+say so, with `delivery: "not configured — the reply is stored, nothing is
+emailed"`.
+
 ## Backfill
 
 ```console
