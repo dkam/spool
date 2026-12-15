@@ -137,7 +137,7 @@ builder:
 # tuber gem before the server.
 accessories:
   tuber:
-    image: ghcr.io/tuberq/tuber:0.30.0
+    image: ghcr.io/tuberq/tuber:0.31.0
     host: 192.168.0.1
     cmd: server
     env:

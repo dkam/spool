@@ -11,9 +11,9 @@ require_relative "../config/environment"
 
 # Wait up to about 15s for tuber to come back when it restarts, rather than the
 # gem's default of about 3s, so that a job finished meanwhile is still deleted
-# on the connection that reserved it. Otherwise it runs again, or with a tuber
-# after 0.30.0 sits reserved until its TTR, holding its `idp:` key. Workers
-# only: a web request must fail fast instead. See docs/queue.md.
+# in the session that reserved it. Otherwise it sits reserved until its TTR,
+# holding its `idp:` key, and then runs again. Workers only: a web request must
+# fail fast instead. See docs/queue.md.
 Tuber.configure { |config| config.connect_retries = 15 }
 
 # Role selects which consumers this process runs — see Ingest::Worker::ROLES.

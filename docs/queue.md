@@ -85,9 +85,10 @@ handled here, and each piece is load-bearing:
   `bin/worker` sets the gem's `connect_retries` to 15, so a command that finds
   tuber gone waits about 15 seconds for it, and a job finished during the
   restart is still deleted. Past that the worker rebuilds the connection (which
-  re-WATCHes) and carries on, and the jobs it held run again: at once up to
-  tuber 0.30.0, and after their TTR in later versions, which keep a dropped
-  connection's jobs reserved. Until then a held `idp:` key suppresses new puts,
+  re-WATCHes) and carries on, and the jobs it held run again after their TTR:
+  from 0.31.0 tuber keeps a dropped connection's jobs reserved until then, for
+  the worker to come back to. A worker that's killed outright leaves its jobs
+  the same way. Until the TTR runs out a held `idp:` key suppresses new puts,
   `jmap_poll`'s included. The web process keeps the gem's default, so a request
   fails fast. On boot the worker waits for tuber indefinitely rather than
   crashing — a worker with no live queue has nothing to do but wait.

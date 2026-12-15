@@ -69,7 +69,7 @@ services:
   # the compose network; an exposed 11300 is an unauthenticated queue on the
   # internet.
   tuber:
-    image: ghcr.io/tuberq/tuber:0.30.0
+    image: ghcr.io/tuberq/tuber:0.31.0
     command: server
     environment:
       TUBER_BINLOG_DIR: /var/lib/tuber
