@@ -14,7 +14,13 @@ require_relative "../config/environment"
 # in the session that reserved it. Otherwise it sits reserved until its TTR,
 # holding its `idp:` key, and then runs again. Workers only: a web request must
 # fail fast instead. See docs/queue.md.
-Tuber.configure { |config| config.connect_retries = 15 }
+#
+# The logger is where the gem says that a job was lost while a worker was still
+# on it, or held past Ingest::TubeConsumer::MAX_HOLD.
+Tuber.configure do |config|
+  config.connect_retries = 15
+  config.logger = Rails.logger
+end
 
 # Role selects which consumers this process runs — see Ingest::Worker::ROLES.
 role = ARGV[0] || ENV["WORKER_ROLE"] || "all"

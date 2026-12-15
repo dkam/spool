@@ -21,7 +21,5 @@ class FakeTuberJob
 
   def bury = @outcome = :buried
 
-  def touch = nil
-
   def id = 1
 end

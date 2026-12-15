@@ -27,8 +27,16 @@ module Ingest
     # A job's TTR is the server's "is this worker still alive?" timer. Hold a
     # job past its TTR without touching it and tuber assumes the worker died and
     # hands the job to someone else — while this worker is still working on it.
-    # Touching early is free; touching late means duplicate processing.
+    # Touching early is free; touching late means duplicate processing. The gem
+    # asks for a TTR of at least three times this (Tuber::DEFAULT_TTR is four).
     TOUCH_INTERVAL = 30
+
+    # Stop touching after this long. A touch shows the process is alive, not
+    # that the work is getting anywhere, so without a limit a batch that hangs
+    # keeps its jobs, and a hung jmap_poll its `idp:` key, until the worker is
+    # restarted. Longer than any batch should take, since one that's only slow
+    # can then run twice.
+    MAX_HOLD = 3600
 
     # Seconds between attempts to (re)connect. A worker retries for as long as
     # it takes: on boot it waits for tuber to come up, and after a tuber restart
@@ -78,7 +86,7 @@ module Ingest
       return if jobs.empty?
 
       t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      keeping_alive(jobs) do
+      keeping_alive do
         # executor.wrap is what a Rails request gets for free and a bare worker
         # thread does not: it returns database connections to the pool at the
         # end of each batch, and keeps code reloading coherent in development.
@@ -96,43 +104,17 @@ module Ingest
       Rails.logger.info "[#{self.class.name}] processed #{jobs.size} in #{ms}ms"
     end
 
-    # Run the block with a heartbeat touching `jobs`, so a batch slower than its
-    # TTR keeps the reservations it's still working on.
+    # Run the block with a heartbeat touching the jobs this consumer holds, so a
+    # batch slower than its TTR keeps the reservations it's still working on.
     #
-    # The heartbeat shares this consumer's connection deliberately: a
-    # reservation belongs to the connection that made it, so a touch from any
-    # other socket is NOT_FOUND. The client serialises commands on that
-    # connection's mutex, and nothing reserves while a batch is in flight, so
-    # the touch only ever contends with this batch's own deletes.
-    def keeping_alive(jobs)
-      # A queue rather than a flag plus sleep: pop(timeout:) waits the full
-      # interval but wakes the instant the batch finishes, so `ensure` never
-      # blocks waiting out a nap.
-      finished = Queue.new
-      heartbeat = Thread.new do
-        until finished.pop(timeout: touch_interval)
-          jobs.each do |job|
-            job.touch
-          rescue
-            # Already deleted, expired, or never reserved — nothing left to keep
-            # alive. process_batch owns the job's fate; a failed touch is only
-            # ever a lost cause, never a new problem.
-            nil
-          end
-        end
-      end
-      yield
-    ensure
-      finished&.push(true)
-      # join, not kill: killing mid-touch would abandon a half-written command
-      # on the shared socket and desync the protocol for every later reserve.
-      heartbeat&.join(TOUCH_INTERVAL)
+    # It goes over this consumer's own client deliberately: a reservation
+    # belongs to the client that made it, so a touch from any other is
+    # NOT_FOUND. The gem skips jobs the batch has already settled, and warns,
+    # through the logger bin/worker gives it, when a job is lost or MAX_HOLD is
+    # reached.
+    def keeping_alive(&block)
+      @client.jobs.keep_alive(every: TOUCH_INTERVAL, max: MAX_HOLD, &block)
     end
-
-    # Overridable so tests can drive the heartbeat without waiting on the wall
-    # clock. A subclass can't just redefine TOUCH_INTERVAL — Ruby resolves
-    # constants lexically, so the reference above would still find this class's.
-    def touch_interval = TOUCH_INTERVAL
 
     private
 

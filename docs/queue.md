@@ -75,11 +75,15 @@ handled here, and each piece is load-bearing:
 
 - **Touch heartbeat (`keeping_alive`).** A job's TTR is the server's "is this
   worker still alive?" timer. Hold a job past its TTR without touching and tuber
-  hands it to someone else while this worker is still on it. The heartbeat
-  shares the consumer's connection deliberately — a reservation belongs to the
-  connection that made it, so a touch from any other socket is `NOT_FOUND`. It
-  is `join`ed rather than killed: killing mid-touch would abandon a half-written
-  command on the shared socket and desync the protocol for every later reserve.
+  hands it to someone else while this worker is still on it. The gem's
+  `jobs.keep_alive` touches every job the consumer holds, every 30 seconds, for
+  as long as the batch runs. It uses the consumer's own client deliberately — a
+  reservation belongs to the client that made it, so a touch from any other is
+  `NOT_FOUND`. After an hour (`MAX_HOLD`) it stops, and the jobs go back when
+  their TTR runs out, so that a batch that hangs doesn't hold its jobs and their
+  `idp:` keys for ever. Only another worker can pick them up, though: the
+  consumer that hung stays stuck until its process is restarted. The gem warns
+  in the worker's log when that happens, and when a job was lost anyway.
 
 - **Reconnect on connection loss.** Tuber restarting under a worker is normal.
   `bin/worker` sets the gem's `connect_retries` to 15, so a command that finds
