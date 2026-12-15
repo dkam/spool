@@ -47,6 +47,29 @@ class SpoolUiTest < ApplicationSystemTestCase
     assert_no_text "Content missing"
   end
 
+  # The address has a "t" and slashes in it, which anywhere but in a field are
+  # shortcuts that leave the page.
+  test "a topic can be typed in, saved and turned off in settings" do
+    visit settings_path
+    fill_in "Topic URL", with: "https://ntfy.example.com/test-topic"
+    fill_in "Access token", with: "tk_abc"
+    click_button "Save topic"
+
+    assert_text "Topic saved"
+    assert_field "Topic URL", with: "https://ntfy.example.com/test-topic"
+    assert_field "Access token", with: ""
+    assert_button "Send test"
+
+    fill_in "Topic URL", with: "https://ntfy.example.com"
+    click_button "Save topic"
+    assert_text "The topic URL isn't a topic's address"
+
+    visit settings_path
+    accept_confirm { click_button "Turn off" }
+    assert_text "Notifications are off"
+    assert_no_button "Send test"
+  end
+
   test "clicking a ticket on a customer page opens the thread" do
     visit customer_path(@customer)
     click_link "Can't connect SMTP"

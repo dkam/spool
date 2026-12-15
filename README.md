@@ -117,7 +117,9 @@ changing the seeds or the design and re-running keeps the README honest.
 ## Configuration
 
 Everything is environment variables; there is no settings file and no admin
-screen.
+screen. What belongs to one agent is on their own Settings page: an
+[MCP token](docs/mcp.md), and an ntfy topic to
+[push to when a customer writes in](docs/notifications.md).
 
 | Variable | Meaning |
 | --- | --- |
@@ -128,8 +130,7 @@ screen.
 | `OIDC_PROVIDER_NAME`, `OIDC_ISSUER` | Optional: the name on the login button; an issuer override for providers whose discovery URL doesn't imply it |
 | `SPOOL_ALLOWED_USERS`, `SPOOL_ALLOWED_DOMAINS` | Who may sign in. Comma-separated; domains match subdomains |
 | `TUBER_URL` | The queue, default `localhost:11300` |
-| `SPOOL_NTFY_URL`, `SPOOL_NTFY_TOKEN` | Optional: an [ntfy](https://ntfy.sh) topic to push to when a customer writes in, and its token if it needs one. See [docs/notifications.md](docs/notifications.md) |
-| `SECRET_KEY_BASE` | Signs sessions and cookies. `openssl rand -hex 64`; changing it logs everyone out |
+| `SECRET_KEY_BASE` | Signs sessions and cookies. `openssl rand -hex 64`; changing it logs everyone out, and each agent has to save their ntfy topic again |
 | `RAILS_MASTER_KEY` | Only if you build your own image with your own credentials. Nothing in Spool reads `Rails.application.credentials`, so a deployment from the published image needs `SECRET_KEY_BASE` and not this |
 
 Two combinations are fatal at boot rather than warnings, because both fail in

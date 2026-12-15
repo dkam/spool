@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-# Tells whoever watches the ntfy topic that a customer has written in. See
+# Tells one agent's ntfy topic that a customer has written in. A job for each
+# topic, so that retrying one that failed doesn't push to the others again. See
 # docs/notifications.md.
 #
 # The push says which ticket and nothing about who wrote or what they said:
@@ -19,21 +20,20 @@ class NewMessagePushJob < ApplicationJob
   # Rejected is an Error too.
   discard_on(Ntfy::Rejected) { |_job, error| report(error) }
 
-  # The message was deleted before its push went out.
+  # The message was deleted, or the agent turned pushes off, before it went.
   discard_on ActiveJob::DeserializationError
 
   class << self
-    # Queue a push for a message Ingest::Inbound has just stored. Never
+    # Queue the pushes for a message Ingest::Inbound has just stored. Never
     # raises: the mail is in, and failing here would have the consumer retry
     # an ingest that worked.
     #
     # `received_at` is when the mailbox got the message, where the source
     # knows. Not the Date header, which is whatever the sender's clock said.
     def enqueue_for(message, received_at: nil)
-      return unless Ntfy.configured?
       return if message.ticket.spam? || backlog?(received_at)
 
-      perform_later(message)
+      PushTopic.active.each { |topic| perform_later(message, topic) }
     rescue => e
       Rails.logger.error "[NewMessagePushJob] enqueue failed for message #{message.id}: #{e.class}: #{e.message}"
       report(e)
@@ -51,14 +51,14 @@ class NewMessagePushJob < ApplicationJob
     end
   end
 
-  def perform(message)
+  def perform(message, topic)
     ticket = message.ticket
-    # Marked as spam since it was queued, or the topic has been unset.
-    return if ticket.spam? || !Ntfy.configured?
+    # Either can have changed since it was queued.
+    return if ticket.spam? || !topic.active?
 
     text = first_message?(message) ? "New ticket ##{ticket.id}" : "Reply on ##{ticket.id}"
-    Ntfy.from_env.publish(text, title: "Spool", click: link_to(message))
-    Rails.logger.info "[NewMessagePushJob] pushed message #{message.id} (ticket #{ticket.id})"
+    topic.publish(text, title: "Spool", click: link_to(message))
+    Rails.logger.info "[NewMessagePushJob] pushed message #{message.id} (ticket #{ticket.id}) to agent #{topic.agent_id}'s topic"
   end
 
   private

@@ -51,7 +51,7 @@ class McpToken < ApplicationRecord
     return nil if presented.blank?
 
     token = includes(:agent).find_by(token_digest: digest(presented))
-    return nil unless token&.agent_allowed?
+    return nil unless token&.agent&.allowed?
 
     token.touch_last_used!
     token
@@ -59,13 +59,6 @@ class McpToken < ApplicationRecord
 
   def self.digest(plaintext)
     OpenSSL::Digest::SHA256.hexdigest(plaintext)
-  end
-
-  # Open mode has no allowlist to consult — and exists only in development and
-  # test (production refuses to boot that way). Half-configured auth is refused
-  # before this is reached; see McpController.
-  def agent_allowed?
-    !SpoolAuthorization.oidc_configured? || SpoolAuthorization.authorized?(agent.email)
   end
 
   def touch_last_used!

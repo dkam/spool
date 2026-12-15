@@ -7,8 +7,18 @@ class NewMessagePushJobTest < ActiveSupport::TestCase
   include ActiveJob::TestHelper
   include SentryConfigured
 
-  ENV_ON = {"SPOOL_NTFY_URL" => "https://ntfy.example.com/topic", "SPOOL_NTFY_TOKEN" => nil,
-            "SPOOL_HOST" => "spool.test"}.freeze
+  URL = "https://ntfy.example.com/topic"
+
+  OIDC = {
+    "OIDC_CLIENT_ID" => "spool",
+    "OIDC_CLIENT_SECRET" => "secret",
+    "OIDC_DISCOVERY_URL" => "https://clinch.example.com"
+  }.freeze
+
+  setup do
+    @agent = Agent.create!(oidc_sub: "agent-1", email: "sam@spool.test", name: "Sam")
+    @topic = PushTopic.create!(agent: @agent, url: URL)
+  end
 
   # The app's adapter is tuber in every environment, tests included.
   def queue_adapter_for_test = ActiveJob::QueueAdapters::TestAdapter.new
@@ -16,36 +26,43 @@ class NewMessagePushJobTest < ActiveSupport::TestCase
   # --- what gets queued ----------------------------------------------------
 
   test "a new ticket and a customer's reply each queue a push" do
-    with_env(ENV_ON) do
-      ticket = nil
-      assert_enqueued_jobs(1, only: NewMessagePushJob) { ticket = ingest(:new_ticket).ticket }
-      outbound_reply(ticket, "<spool-outbound-0001@spool.test>")
-      assert_enqueued_jobs(1, only: NewMessagePushJob) { ingest(:reply_in_reply_to) }
-    end
+    ticket = nil
+    assert_enqueued_jobs(1, only: NewMessagePushJob) { ticket = ingest(:new_ticket).ticket }
+    outbound_reply(ticket, "<spool-outbound-0001@spool.test>")
+    assert_enqueued_jobs(1, only: NewMessagePushJob) { ingest(:reply_in_reply_to) }
   end
 
   test "the same message delivered twice queues one push" do
-    with_env(ENV_ON) do
-      assert_enqueued_jobs(1, only: NewMessagePushJob) { 2.times { ingest(:new_ticket) } }
-    end
+    assert_enqueued_jobs(1, only: NewMessagePushJob) { 2.times { ingest(:new_ticket) } }
   end
 
   test "mail that is turned away queues nothing" do
-    with_env(ENV_ON) do
-      assert_no_enqueued_jobs { assert ingest(:auto_reply).rejected? }
-    end
+    assert_no_enqueued_jobs { assert ingest(:auto_reply).rejected? }
   end
 
   test "a blocked sender queues nothing" do
     Customer.create!(email: "ada@example.com").block!
 
-    with_env(ENV_ON) do
-      assert_no_enqueued_jobs { assert ingest(:new_ticket).created? }
-    end
+    assert_no_enqueued_jobs { assert ingest(:new_ticket).created? }
   end
 
   test "no topic, no push" do
-    with_env(ENV_ON.merge("SPOOL_NTFY_URL" => nil)) do
+    @topic.destroy!
+
+    assert_no_enqueued_jobs { assert ingest(:new_ticket).created? }
+  end
+
+  test "each agent's topic gets its own push, and a shared one gets one" do
+    other = PushTopic.create!(agent: agent("lee"), url: "https://ntfy.example.com/lee")
+    PushTopic.create!(agent: agent("kim"), url: URL)
+
+    ingest(:new_ticket)
+
+    assert_equal [@topic, other], enqueued_jobs.map { |job| ActiveJob::Arguments.deserialize(job["arguments"]).last }
+  end
+
+  test "an agent taken off the allowlist gets no more pushes" do
+    with_env(OIDC.merge("SPOOL_ALLOWED_USERS" => "lee@spool.test")) do
       assert_no_enqueued_jobs { assert ingest(:new_ticket).created? }
     end
   end
@@ -53,27 +70,21 @@ class NewMessagePushJobTest < ActiveSupport::TestCase
   # Reading a folder from its beginning would otherwise push once for every
   # message in it.
   test "a backlog queues nothing, going by the mailbox's date" do
-    with_env(ENV_ON) do
-      assert_no_enqueued_jobs { assert ingest(:new_ticket, received_at: 25.hours.ago.utc.iso8601).created? }
-    end
+    assert_no_enqueued_jobs { assert ingest(:new_ticket, received_at: 25.hours.ago.utc.iso8601).created? }
   end
 
   # The fixture's Date header is months old. A sender's wrong clock must not
   # silence their mail.
   test "mail the mailbox has just received queues a push, whatever its Date header" do
-    with_env(ENV_ON) do
-      assert_enqueued_jobs(1) { ingest(:new_ticket, received_at: 1.hour.ago.utc.iso8601) }
-    end
+    assert_enqueued_jobs(1) { ingest(:new_ticket, received_at: 1.hour.ago.utc.iso8601) }
   end
 
   # The consumer retries an ingest that raises, so a down queue here would turn
   # a message that is safely stored into a failure.
   test "failing to queue a push doesn't fail the ingest, and is reported" do
     with_sentry_configured do
-      with_env(ENV_ON) do
-        stubbing(NewMessagePushJob, :perform_later, ->(*) { raise Errno::ECONNREFUSED }) do
-          assert ingest(:new_ticket).created?
-        end
+      stubbing(NewMessagePushJob, :perform_later, ->(*) { raise Errno::ECONNREFUSED }) do
+        assert ingest(:new_ticket).created?
       end
 
       assert_equal "ntfy", sentry_events.sole.tags[:service]
@@ -85,7 +96,7 @@ class NewMessagePushJobTest < ActiveSupport::TestCase
   test "a new ticket's push names the ticket and links to the message" do
     message = ingest(:new_ticket).message
 
-    push = pushes { NewMessagePushJob.perform_now(message) }.sole
+    push = pushes { NewMessagePushJob.perform_now(message, @topic) }.sole
 
     assert_equal "New ticket ##{message.ticket_id}", push.body
     assert_equal "Spool", push["Title"]
@@ -97,13 +108,13 @@ class NewMessagePushJobTest < ActiveSupport::TestCase
     outbound_reply(ticket, "<spool-outbound-0001@spool.test>")
     reply = ingest(:reply_in_reply_to).message
 
-    assert_equal "Reply on ##{ticket.id}", pushes { NewMessagePushJob.perform_now(reply) }.sole.body
+    assert_equal "Reply on ##{ticket.id}", pushes { NewMessagePushJob.perform_now(reply, @topic) }.sole.body
   end
 
   test "nothing about the customer or what they wrote is in it" do
     message = ingest(:new_ticket).message
 
-    push = pushes { NewMessagePushJob.perform_now(message) }.sole
+    push = pushes { NewMessagePushJob.perform_now(message, @topic) }.sole
     sent = [push.body, *push.to_hash.values.flatten].join(" ")
 
     ["ada", "lovelace", "printer", "fire"].each { |word| assert_not_includes sent.downcase, word }
@@ -112,25 +123,34 @@ class NewMessagePushJobTest < ActiveSupport::TestCase
   test "without SPOOL_HOST it goes out with no link" do
     message = ingest(:new_ticket).message
 
-    assert_nil pushes("SPOOL_HOST" => nil) { NewMessagePushJob.perform_now(message) }.sole["Click"]
+    assert_nil pushes("SPOOL_HOST" => nil) { NewMessagePushJob.perform_now(message, @topic) }.sole["Click"]
   end
 
   test "a ticket marked as spam since it was queued isn't pushed" do
     message = ingest(:new_ticket).message
     message.ticket.mark_spam!
 
-    assert_empty pushes { NewMessagePushJob.perform_now(message) }
+    assert_empty pushes { NewMessagePushJob.perform_now(message, @topic) }
+  end
+
+  test "pushes stop for an agent taken off the allowlist, or who turned them off, since it was queued" do
+    message = ingest(:new_ticket).message
+
+    assert_empty pushes(OIDC.merge("SPOOL_ALLOWED_USERS" => "lee@spool.test")) { NewMessagePushJob.perform_now(message, @topic) }
+
+    job = JSON.parse(JSON.generate(NewMessagePushJob.new(message, @topic).serialize))
+    @topic.destroy!
+    assert_empty pushes { ActiveJob::Base.execute(job) }
   end
 
   # --- when ntfy fails -----------------------------------------------------
 
   test "an outage is retried for about an hour, then reported once" do
-    message = ingest(:new_ticket).message
+    ingest(:new_ticket)
     waited = 0
 
     with_sentry_configured do
       answering("503") do
-        NewMessagePushJob.perform_later(message)
         attempts = 0
         while (job = enqueued_jobs.shift)
           attempts += 1
@@ -151,7 +171,7 @@ class NewMessagePushJobTest < ActiveSupport::TestCase
     message = ingest(:new_ticket).message
 
     with_sentry_configured do
-      answering("403") { assert_no_enqueued_jobs { NewMessagePushJob.perform_now(message) } }
+      answering("403") { assert_no_enqueued_jobs { NewMessagePushJob.perform_now(message, @topic) } }
 
       assert_equal "Ntfy::Rejected", sentry_events.sole.exception.values.last.type
     end
@@ -173,9 +193,9 @@ class NewMessagePushJobTest < ActiveSupport::TestCase
     end
     message = ingest(:new_ticket).message
 
-    with_env(ENV_ON.merge("SPOOL_NTFY_URL" => "http://127.0.0.1:#{server.addr[1]}/topic", "SPOOL_NTFY_TOKEN" => "tk_abc")) do
-      ActiveJob::Base.execute(JSON.parse(JSON.generate(NewMessagePushJob.new(message).serialize)))
-    end
+    @topic.update!(url: "http://127.0.0.1:#{server.addr[1]}/topic", token: "tk_abc")
+
+    ActiveJob::Base.execute(JSON.parse(JSON.generate(NewMessagePushJob.new(message, @topic).serialize)))
 
     head, body = received.value
     assert_match(/\APOST \/topic HTTP/, head)
@@ -207,8 +227,11 @@ class NewMessagePushJobTest < ActiveSupport::TestCase
       sent << request
       response
     }
-    client = ->(*) { Ntfy.new(url: ENV.fetch("SPOOL_NTFY_URL"), transport: transport) }
+    real = Ntfy.method(:new)
+    client = ->(**given) { real.call(**given, transport: transport) }
 
-    with_env(ENV_ON.merge(env)) { stubbing(Ntfy, :from_env, client) { yield } }
+    with_env({"SPOOL_HOST" => "spool.test"}.merge(env)) { stubbing(Ntfy, :new, client) { yield } }
   end
+
+  def agent(name) = Agent.create!(oidc_sub: name, email: "#{name}@spool.test", name: name)
 end

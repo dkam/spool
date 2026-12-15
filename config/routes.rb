@@ -40,11 +40,15 @@ Rails.application.routes.draw do
   # a debounced textarea rather than a submit button — hence update with no edit.
   resources :customers, only: %i[show update]
 
-  # One screen for now, holding the agent's MCP token. Issuing and rotating are
-  # the same act (a new token replaces the old), so create covers both.
+  # One screen, holding the agent's MCP token and the ntfy topic their pushes go
+  # to. Issuing a token and rotating it are the same act (a new one replaces the
+  # old), so create covers both; saving a topic is update for the same reason.
   resource :settings, only: %i[show]
   namespace :settings do
     resource :mcp_token, only: %i[create destroy]
+    resource :push_topic, only: %i[update destroy] do
+      post :test
+    end
   end
 
   # The MCP endpoint, authenticated by an agent's bearer token rather than the
