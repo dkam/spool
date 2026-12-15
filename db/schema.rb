@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_25_000001) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_15_000001) do
   create_table "agents", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.string "email", null: false
@@ -133,6 +133,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_25_000001) do
     t.index ["user_email"], name: "index_oidc_sessions_on_user_email"
   end
 
+  create_table "push_topics", force: :cascade do |t|
+    t.integer "agent_id", null: false
+    t.text "url", null: false
+    t.text "token"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["agent_id"], name: "index_push_topics_on_agent_id", unique: true
+  end
+
   create_table "tags", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.string "name", null: false
@@ -185,6 +194,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_25_000001) do
   add_foreign_key "message_attachments", "messages"
   add_foreign_key "messages", "agents"
   add_foreign_key "messages", "tickets"
+  add_foreign_key "push_topics", "agents"
   add_foreign_key "ticket_reads", "agents"
   add_foreign_key "ticket_reads", "tickets"
   add_foreign_key "ticket_tags", "tags"

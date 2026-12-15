@@ -3,6 +3,7 @@ class Agent < ApplicationRecord
   has_many :messages, dependent: :nullify
   has_many :ticket_reads, dependent: :delete_all
   has_one :mcp_token, dependent: :delete
+  has_one :push_topic, dependent: :delete
 
   validates :oidc_sub, presence: true, uniqueness: true
   validates :email, presence: true, uniqueness: {case_sensitive: false}
@@ -37,6 +38,15 @@ class Agent < ApplicationRecord
 
     ApplicationRecord.writing { agent.update!(changes) } if changes.any?
     agent
+  end
+
+  # Whether the allowlist still lets this agent in. Signing in checks it too;
+  # this is for what goes on working without a session, such as an MCP token.
+  #
+  # Open mode has no allowlist to consult — and exists only in development and
+  # test (production refuses to boot that way).
+  def allowed?
+    !SpoolAuthorization.oidc_configured? || SpoolAuthorization.authorized?(email)
   end
 
   def display_name

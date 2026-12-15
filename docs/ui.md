@@ -94,7 +94,8 @@ app/views/
     _message.html.erb            one thread entry, three treatments
     _composer.html.erb           reply/note box + template picker
   customers/show.html.erb        stat grid, ticket list, autosaving notes
-  settings/show.html.erb         the agent's MCP token: issue once, rotate, revoke
+  settings/show.html.erb         the agent's MCP token (issue once, rotate, revoke)
+                                 and ntfy topic (save, test, turn off)
   login/index.html.erb           the signed-out screen
   shared/_footer.html.erb        version, revision, Rails, Ruby, GitHub
 ```

@@ -26,6 +26,9 @@
   <% if notice %>
     <p class="mt-4 text-sm text-soft"><%= notice %></p>
   <% end %>
+  <% if alert %>
+    <p class="mt-4 text-sm text-accent"><%= alert %></p>
+  <% end %>
 
   <section class="mt-11">
     <div class="flex items-baseline gap-3 pb-3 border-b border-rule-strong">
@@ -114,6 +117,65 @@
     <p class="mt-6 max-w-[640px] text-sm text-faint">
       The token stops working when it is rotated or revoked, or when your
       address leaves Spool's allowlist.
+    </p>
+  </section>
+
+  <section class="mt-16">
+    <div class="flex items-baseline gap-3 pb-3 border-b border-rule-strong">
+      <h2 class="font-semibold">Notifications</h2>
+      <span class="text-sm text-soft">Hear about it when a customer writes in</span>
+    </div>
+
+    <p class="mt-4 max-w-[640px] text-soft">
+      Spool can push to an <a href="https://ntfy.sh" class="underline">ntfy</a> topic
+      for each new ticket and each customer's reply. A push has the ticket's
+      number and a link to it, and nothing about the customer or what they
+      wrote.
+    </p>
+
+    <%= form_with model: @push_topic, url: settings_push_topic_path, method: :patch, class: "mt-8" do |form| %>
+      <div class="grid grid-cols-1 md:grid-cols-[2fr_1fr] gap-8 py-[18px] border-t border-b border-rule">
+        <div class="min-w-0">
+          <%= form.label :url, "Topic URL", class: "block text-2xs uppercase tracking-[0.09em] text-faint" %>
+          <%= form.url_field :url, placeholder: "https://ntfy.sh/your-topic", required: true,
+                autocomplete: "off", spellcheck: false,
+                class: "block w-full mt-1.5 bg-transparent border-0 p-0 font-mono text-sm text-ink placeholder:text-faint" %>
+        </div>
+        <div class="min-w-0">
+          <%= form.label :token, "Access token", class: "block text-2xs uppercase tracking-[0.09em] text-faint" %>
+          <%# Never filled in: the page says that there is one, not what it is. %>
+          <%= form.password_field :token, placeholder: @push_topic.token_saved? ? "Saved · blank keeps it" : "If the topic needs one",
+                autocomplete: "new-password",
+                class: "block w-full mt-1.5 bg-transparent border-0 p-0 font-mono text-sm text-ink placeholder:text-faint" %>
+        </div>
+      </div>
+
+      <% @push_topic.errors.each do |error| %>
+        <p class="mt-4 text-sm text-accent" data-push-topic-error>
+          <%= error.attribute == :url ? "The topic URL" : "The access token" %> <%= error.message %>.
+        </p>
+      <% end %>
+
+      <button type="submit" class="mt-8 flex items-center gap-2.5 cursor-pointer font-semibold text-ink hover:underline">
+        <span class="w-[7px] h-[7px] rounded-full bg-accent"></span>
+        Save topic
+      </button>
+    <% end %>
+
+    <% if @push_topic.persisted? %>
+      <div class="mt-5 flex items-baseline gap-6">
+        <%= button_to "Send test", test_settings_push_topic_path, method: :post,
+              class: "cursor-pointer text-soft hover:text-ink" %>
+        <%= button_to "Turn off", settings_push_topic_path, method: :delete,
+              form: { data: { turbo_confirm: "Turn off notifications? Spool forgets the topic and its token." } },
+              class: "cursor-pointer text-soft hover:text-ink" %>
+      </div>
+    <% end %>
+
+    <p class="mt-6 max-w-[640px] text-sm text-faint">
+      On a server without access control, ntfy.sh included, anyone who knows a
+      topic's name can read it, so pick one that can't be guessed. Pushes stop
+      when you turn them off, or when your address leaves Spool's allowlist.
     </p>
   </section>
 </div>

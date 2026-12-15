@@ -64,12 +64,6 @@ class NtfyTest < ActiveSupport::TestCase
     assert_not_includes error.message, "secret-topic"
   end
 
-  test "configured by the URL alone" do
-    with_env("SPOOL_NTFY_URL" => nil) { assert_not Ntfy.configured? }
-    with_env("SPOOL_NTFY_URL" => "") { assert_not Ntfy.configured? }
-    with_env("SPOOL_NTFY_URL" => URL) { assert Ntfy.configured? }
-  end
-
   private
 
   def ntfy(code: "200", token: nil, calls: [])
