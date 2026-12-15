@@ -62,6 +62,10 @@ env:
     # Only for accounts in Mailgun's EU region.
     # MAILGUN_API_BASE: https://api.eu.mailgun.net
 
+    # Pushes when a customer writes in. The topic's URL is as good as a
+    # password, so list SPOOL_NTFY_URL and SPOOL_NTFY_TOKEN under `secret:`
+    # above rather than here. See docs/notifications.md.
+
     # The tuber accessory, reachable by container name on the Kamal network.
     TUBER_URL: spool-tuber:11300
 
