@@ -82,9 +82,15 @@ handled here, and each piece is load-bearing:
   command on the shared socket and desync the protocol for every later reserve.
 
 - **Reconnect on connection loss.** Tuber restarting under a worker is normal.
-  The worker rebuilds the connection (which re-WATCHes) and carries on; in-flight
-  jobs are re-reserved after their TTR. On boot it waits for tuber indefinitely
-  rather than crashing — a worker with no live queue has nothing to do but wait.
+  `bin/worker` sets the gem's `connect_retries` to 15, so a command that finds
+  tuber gone waits about 15 seconds for it, and a job finished during the
+  restart is still deleted. Past that the worker rebuilds the connection (which
+  re-WATCHes) and carries on, and the jobs it held run again: at once up to
+  tuber 0.30.0, and after their TTR in later versions, which keep a dropped
+  connection's jobs reserved. Until then a held `idp:` key suppresses new puts,
+  `jmap_poll`'s included. The web process keeps the gem's default, so a request
+  fails fast. On boot the worker waits for tuber indefinitely rather than
+  crashing — a worker with no live queue has nothing to do but wait.
 
 - **Give up after `MAX_RETRIES` — and never bury.** A poison-pill message
   would otherwise cycle forever, so after five retries the consumer reports the

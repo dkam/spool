@@ -132,14 +132,20 @@ builder:
 # refuses to start with persistence enabled and no disk budget. The binlog also
 # holds the recurring schedule the worker syncs to it (config/schedule.yml),
 # which needs tuber 0.16 or later.
+#
+# A version, not `latest`, so that tuber is upgraded on purpose. Update the
+# tuber gem before the server.
 accessories:
   tuber:
-    image: ghcr.io/tuberq/tuber:latest
+    image: ghcr.io/tuberq/tuber:0.30.0
     host: 192.168.0.1
     cmd: server
     env:
       clear:
         TUBER_BINLOG_DIR: /var/lib/tuber
         TUBER_MAX_STORAGE_BYTES: 2g
+        # Never bury a job that keeps being lost: a buried jmap_poll holds its
+        # idp: key, and inbound mail stops (docs/queue.md).
+        TUBER_MAX_LOSSES: 0
     directories:
       - data:/var/lib/tuber

@@ -5,4 +5,4 @@ css: bin/rails tailwindcss:watch
 # native binary? `brew install tuberq/tuber/tuber`, then comment out the docker
 # line and uncomment this one:
 #   tuber: tuber server -p 11300 --name "Spool Tuber"
-tuber: docker run --rm -e TUBER_LISTEN=0.0.0.0 -p 11300:11300 --name spool-dev-tuber ghcr.io/tuberq/tuber:latest server
+tuber: docker run --rm -e TUBER_LISTEN=0.0.0.0 -p 11300:11300 --name spool-dev-tuber ghcr.io/tuberq/tuber:0.30.0 server

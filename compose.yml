@@ -62,15 +62,23 @@ services:
   # recurring schedule the worker syncs to it (config/schedule.yml), which
   # needs tuber 0.16 or later.
   #
+  # A version, not `latest`, so that tuber is upgraded on purpose. Update the
+  # tuber gem before the server.
+  #
   # No ports: are published on purpose. The app reaches it by service name on
   # the compose network; an exposed 11300 is an unauthenticated queue on the
   # internet.
   tuber:
-    image: ghcr.io/tuberq/tuber:latest
+    image: ghcr.io/tuberq/tuber:0.30.0
     command: server
     environment:
       TUBER_BINLOG_DIR: /var/lib/tuber
       TUBER_MAX_STORAGE_BYTES: 2g
+      # Never bury a job that keeps being lost: delay it instead. A buried
+      # jmap_poll holds its idp: key, so tuber drops every later poll, and
+      # inbound mail stops. The app never buries for the same reason
+      # (docs/queue.md).
+      TUBER_MAX_LOSSES: 0
     volumes:
       - tuber_data:/var/lib/tuber
     restart: unless-stopped
