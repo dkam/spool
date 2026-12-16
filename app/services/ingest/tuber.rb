@@ -36,9 +36,9 @@ module Ingest
 
     # A dead socket — the tuber server was restarted or bounced under us. The
     # client retries a few times inside a single command and then gives up with
-    # NotConnected, at which point the cached connection holds a closed socket
-    # that never heals on its own. Producers and consumers both key off this
-    # list to rebuild the connection.
+    # NotConnected. It reconnects by itself on the first command after tuber is
+    # back. A put on a socket that dropped raises the socket's own error once the
+    # client has reconnected, as the first send may have got in.
     CONNECTION_ERRORS = [
       ::Tuber::NotConnected, Errno::ECONNREFUSED, Errno::ECONNRESET,
       Errno::EPIPE, EOFError, IOError, SocketError
@@ -49,25 +49,18 @@ module Ingest
         ENV.fetch("TUBER_URL", "localhost:11300")
       end
 
-      # One producer client per thread. The client serialises commands through
-      # an internal mutex, but a per-thread connection avoids contending Puma
-      # threads on the same socket.
+      # The one client every thread puts and reads stats with. Each put reaches
+      # its own tube whatever the other threads are using, and the threads take
+      # turns (gem 0.21). Don't close it: that cuts off the other threads, and
+      # it reconnects by itself. Consumers need one each (#consumer_client), as
+      # a reserve keeps the connection until a job arrives.
       def producer
-        Thread.current[:spool_tuber_producer] ||= ::Tuber.new(address)
+        @producer ||= ::Tuber.new(address)
       end
 
-      # Throw the per-thread connection away so the next #producer rebuilds it.
-      def reset_producer!
-        Thread.current[:spool_tuber_producer]&.close
-      rescue
-        # Closing a dead socket can itself raise; we only care that it's gone.
-      ensure
-        Thread.current[:spool_tuber_producer] = nil
-      end
-
-      # Run a block against the per-thread producer, rebuilding the connection
-      # once if it turns out to be dead. Lets producers survive a tuber restart:
-      # one clean retry against a fresh connection, then the error propagates.
+      # Run a block against the producer, and once more if the connection turns
+      # out to be dead. Lets producers survive a tuber restart: one clean retry
+      # on the connection the client has made since, then the error propagates.
       # Fail fast, not a blocking wait — a web request must not hang on a down
       # queue.
       def with_producer
@@ -75,7 +68,6 @@ module Ingest
         begin
           yield producer
         rescue *CONNECTION_ERRORS
-          reset_producer!
           tries += 1
           retry if tries < 2
           raise

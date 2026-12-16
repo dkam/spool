@@ -59,10 +59,11 @@ a ticket.
 The base class. Subclasses implement `#process_batch(jobs)`; everything else is
 handled here, and each piece is load-bearing:
 
-- **Connect and WATCH on the reserving thread.** Client connections are
-  per-thread. A watch issued on another thread wouldn't apply to the socket this
-  thread reserves on, and the worker would silently reserve from `default`
-  (always empty) and never drain its tube.
+- **A client of its own, that WATCHes its tube.** A reserve keeps the connection
+  until a job arrives, so a consumer can't share one. Everything else can:
+  `Ingest::Tuber.producer` is one client for every thread that puts or reads
+  stats. A consumer whose client didn't watch its tube would silently reserve
+  from `default` (always empty) and never drain it.
 
 - **`executor.wrap` + `ApplicationRecord.writing` around every batch.**
   `writing` is needed because consumers run outside the DatabaseSelector
@@ -86,13 +87,13 @@ handled here, and each piece is load-bearing:
   in the worker's log when that happens, and when a job was lost anyway.
 
 - **Reconnect on connection loss.** Tuber restarting under a worker is normal.
-  `bin/worker` sets the gem's `connect_retries` to 15, so a command that finds
-  tuber gone waits about 15 seconds for it, and a job finished during the
-  restart is still deleted. Past that the worker rebuilds the connection (which
-  re-WATCHes) and carries on, and the jobs it held run again after their TTR:
-  from 0.31.0 tuber keeps a dropped connection's jobs reserved until then, for
-  the worker to come back to. A worker that's killed outright leaves its jobs
-  the same way. Until the TTR runs out a held `idp:` key suppresses new puts,
+  `bin/worker` sets the gem's `connect_retries` to 15, so a reserve that loses
+  tuber waits about 15 seconds for it. Past that the worker rebuilds the
+  connection (which re-WATCHes) and carries on. A job that finishes while tuber
+  is away is deleted when it's back, however long that takes, and isn't run
+  again: from 0.31.0 tuber keeps a dropped connection's jobs reserved for the
+  worker to come back to. A worker that's killed outright leaves its jobs the
+  same way. Until the TTR runs out a held `idp:` key suppresses new puts,
   `jmap_poll`'s included. The web process keeps the gem's default, so a request
   fails fast. On boot the worker waits for tuber indefinitely rather than
   crashing — a worker with no live queue has nothing to do but wait.
