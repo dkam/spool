@@ -41,6 +41,51 @@ class Ingest::TuberTest < ActiveSupport::TestCase
     assert_equal({}, states)
   end
 
+  # Closing it, or making another, would cut off the threads using it.
+  test "every thread keeps the one client, through a dropped connection" do
+    client = DroppingClient.new
+    made = 0
+
+    stubbing(::Tuber, :new, ->(*) { ((made += 1) == 1) ? client : raise("made a second client") }) do
+      Ingest::Tuber.put("spool.outbound", {id: 1})
+      assert_equal [client] * 3, Array.new(3) { Thread.new { Ingest::Tuber.producer } }.map(&:value)
+    end
+
+    assert_equal [%({"id":1})], client.bodies
+  end
+
+  test "a put that can't reach tuber is tried twice, then raises" do
+    client = DroppingClient.new(drops: 3)
+
+    stubbing(::Tuber, :new, ->(*) { client }) do
+      assert_raises(EOFError) { Ingest::Tuber.put("spool.outbound", {id: 1}) }
+    end
+
+    assert_equal 1, client.drops
+  end
+
+  # Loses the connection on its first puts, as the gem's client does when tuber
+  # restarts, and then works. It has no #close.
+  class DroppingClient
+    attr_reader :bodies, :drops
+
+    def initialize(drops: 1)
+      @drops = drops
+      @bodies = []
+    end
+
+    def tubes = {"spool.outbound" => self}
+
+    def put(body, **)
+      raise EOFError, "end of file reached" if (@drops -= 1) >= 0
+
+      @bodies << body
+    end
+  end
+
+  setup { Ingest::Tuber.instance_variable_set(:@producer, nil) }
+  teardown { Ingest::Tuber.instance_variable_set(:@producer, nil) }
+
   private
 
   def with_connection(tubes, &block)

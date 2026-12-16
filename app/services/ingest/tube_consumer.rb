@@ -57,11 +57,9 @@ module Ingest
     end
 
     def run
-      # connect! opens the connection and WATCHes on the same thread that
-      # reserves. Client connections are per-thread: a watch issued on
-      # another thread wouldn't apply to the socket this thread reserves on,
-      # and the worker would silently reserve from `default` (always empty) and
-      # never drain its tube.
+      # Each consumer has a client of its own, as a reserve keeps the connection
+      # until a job arrives. It has to WATCH the tube itself, or the worker
+      # would silently reserve from `default` (always empty) and never drain it.
       return unless connect_with_retry
 
       until @stop
