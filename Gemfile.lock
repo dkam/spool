@@ -420,7 +420,7 @@ GEM
     thruster (0.1.28-x86_64-linux)
     timeout (0.6.1)
     tsort (0.2.0)
-    tuber (0.22.0)
+    tuber (0.23.0)
     turbo-rails (2.0.23)
       actionpack (>= 7.1.0)
       railties (>= 7.1.0)
@@ -492,7 +492,7 @@ DEPENDENCIES
   stimulus-rails
   tailwindcss-rails
   thruster
-  tuber (~> 0.22.0)
+  tuber (~> 0.23.0)
   turbo-rails
   tzinfo-data
   web-console
@@ -655,7 +655,7 @@ CHECKSUMS
   thruster (0.1.28-x86_64-linux) sha256=309c22dca620dc4974bd5672d18afe3d2383899dc712acb1c1d902ad55f2eef4
   timeout (0.6.1) sha256=78f57368a7e7bbadec56971f78a3f5ecbcfb59b7fcbb0a3ed6ddc08a5094accb
   tsort (0.2.0) sha256=9650a793f6859a43b6641671278f79cfead60ac714148aabe4e3f0060480089f
-  tuber (0.22.0) sha256=2136546030927de8aae5481cd57810dbca8a58ed7cb8f054542e593df87d934b
+  tuber (0.23.0) sha256=cfa830609be361a603fd6d5f7693d1b2c2e53dc06251c3430e1a5690fb470710
   turbo-rails (2.0.23) sha256=ee0d90733aafff056cf51ff11e803d65e43cae258cc55f6492020ec1f9f9315f
   tzinfo (2.0.6) sha256=8daf828cc77bcf7d63b0e3bdb6caa47e2272dcfaf4fbfe46f8c3a9df087a829b
   unicode-display_width (3.3.0) sha256=4b7aa66a4b11db50f6f7e98411215cd0dd10eaecb665d36eec5bcacb3fa0b613
